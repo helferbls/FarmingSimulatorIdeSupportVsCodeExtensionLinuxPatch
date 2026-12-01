@@ -323,11 +323,36 @@ SET_CANDS=()
 [ -d "$UD/User" ] && SET_CANDS+=("$UD/User/settings.json")
 for f in "$UD"/User/profiles/*/settings.json; do SET_CANDS+=("$f"); done
 
+# Profile names (profiles/<location>/ -> name) from VS Code's storage.json
+declare -A PROFILE_NAMES=()
+if [ -f "$UD/User/globalStorage/storage.json" ]; then
+  while IFS=$'\t' read -r loc name; do
+    [ -n "$loc" ] && PROFILE_NAMES["$loc"]="$name"
+  done < <(python3 - "$UD/User/globalStorage/storage.json" <<'EOF' 2>/dev/null
+import json, os, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+for p in data.get("userDataProfiles") or []:
+    loc, name = p.get("location"), p.get("name")
+    if isinstance(loc, str) and isinstance(name, str):
+        loc = os.path.basename(loc.rstrip("/"))
+        print(f"{loc}\t{name}".replace("\n", " "))
+EOF
+)
+fi
+
 blank
 info "Which settings.json should be updated?"
 blank
 for i in "${!SET_CANDS[@]}"; do
-  note=""; [[ "${SET_CANDS[$i]}" == */profiles/* ]] && note="VS Code profile"
+  note=""
+  if [[ "${SET_CANDS[$i]}" == */profiles/* ]]; then
+    pid="$(basename "$(dirname "${SET_CANDS[$i]}")")"
+    note="VS Code profile"
+    [ -n "${PROFILE_NAMES[$pid]:-}" ] && note="VS Code profile \"${PROFILE_NAMES[$pid]}\""
+  fi
   [ -f "${SET_CANDS[$i]}" ] || note="will be created"
   opt "$((i + 1))" "$(tilde "${SET_CANDS[$i]}")" "$note"
 done
